@@ -266,22 +266,25 @@ function filePropstat(file: DBFile, href: string): string {
   </response>`;
 }
 
+/** 生成 RFC3339 时间（不带毫秒）——部分客户端（MT 等）解析带毫秒的 creationdate 会失败 */
+function isoNoMs(ts: number): string {
+  return new Date(ts).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 function filePropstatAsFile(file: DBFile, href: string): string {
   const displayName = escapeXml(file.name);
   const mime = escapeXml(file.mime || "application/octet-stream");
   const lastModified = tsToRfc1123(file.uploaded_at);
-  const creationDate = new Date(file.uploaded_at).toISOString();
+  const creationDate = isoNoMs(file.uploaded_at);
+  // ⚠️ 所有属性放在同一个 propstat 块里（标准 Apache/nginx 结构）。
+  // 之前拆成两个块（resourcetype 一块、其余一块），MT 等客户端只读第一块 →
+  // 大小 0、时间解析失败（70-01-01）。
   return `
   <response>
     <href>${escapeXml(href)}</href>
     <propstat>
       <prop>
         <resourcetype/>
-      </prop>
-      <status>HTTP/1.1 200 OK</status>
-    </propstat>
-    <propstat>
-      <prop>
         <getcontentlength>${file.size}</getcontentlength>
         <getcontenttype>${mime}</getcontenttype>
         <getetag>"${file.id}"</getetag>
@@ -294,7 +297,7 @@ function filePropstatAsFile(file: DBFile, href: string): string {
   </response>`;
 }
 
-/** 目录自身的 propstat */
+/** 目录自身的 propstat —— 同样单块输出全部属性 */
 function dirPropstat(path: string, baseUrl: string): string {
   const href = buildHref(baseUrl, path);
   const displayName = path === "/" ? "/" : path.split("/").filter(Boolean).pop() || "";
@@ -304,14 +307,9 @@ function dirPropstat(path: string, baseUrl: string): string {
     <propstat>
       <prop>
         <resourcetype><collection/></resourcetype>
-      </prop>
-      <status>HTTP/1.1 200 OK</status>
-    </propstat>
-    <propstat>
-      <prop>
         <getcontenttype>httpd/unix-directory</getcontenttype>
         <getlastmodified>${tsToRfc1123(Date.now())}</getlastmodified>
-        <creationdate>${new Date().toISOString()}</creationdate>
+        <creationdate>${isoNoMs(Date.now())}</creationdate>
         <displayname>${escapeXml(displayName)}</displayname>
       </prop>
       <status>HTTP/1.1 200 OK</status>

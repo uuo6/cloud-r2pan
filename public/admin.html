@@ -4743,6 +4743,7 @@ async function loadSettings(){
         <label class="switch"><input type="checkbox" id="st-bigupload" ${s.big_upload_enabled?'checked':''}><span class="track"><span class="thumb"></span></span></label>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px">
+        <button class="btn sm" id="st-fix-sizes" style="opacity:.9">🔧 ${LANG==='zh'?'修复文件大小':'Fix file sizes'}</button>
         <button class="btn sm" id="st-backend-webdav-cfg" style="${(s.storage_provider||'r2')==='webdav' ? '' : 'opacity:.5'}">🔗 ${esc(t('storageBackendConfig'))} WebDAV</button>
         <button class="btn sm" id="st-backend-s3-cfg" style="${s.storage_provider==='s3' ? '' : 'opacity:.5'}">🔗 ${esc(t('storageBackendConfig'))} S3</button>
       </div>
@@ -5060,6 +5061,21 @@ async function loadSettings(){
       toast(t('saved'));
       loadSettings();
     });
+  });
+
+  // ═══════════════════════════════════
+  // 修复文件大小（历史 S3 后端 size=0 存量回填）
+  // ═══════════════════════════════════
+  $('#st-fix-sizes')?.addEventListener('click', async () => {
+    if(!(await confirmDialog(
+      LANG==='zh'?'修复文件大小':'Fix file sizes',
+      LANG==='zh'?'把历史上大小为 0 的文件记录回读真实大小（S3 后端旧 bug 产生的存量）。最多处理 200 个，可重复执行。':'Backfill real sizes for records stored as 0 (from the old S3 backend bug). Processes up to 200 files per run; safe to repeat.'
+    ))) return;
+    try {
+      const r = await api('/api/admin/storage/fix-sizes', { method: 'POST' });
+      toast((LANG==='zh'?'修复完成':'Done') + ` · fixed ${r.fixed}` + (r.failed ? ` · failed ${r.failed}` : ''), 'ok');
+      loadSettings();
+    } catch (e) { toast(e.message, 'err'); }
   });
 
   // ═══════════════════════════════════

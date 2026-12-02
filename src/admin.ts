@@ -1039,6 +1039,10 @@ export async function handleAdminApi(
         contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
       });
       resultSize = res.size;
+      // S3 后端对 ReadableStream 请求体拿不到长度（返回 0/负数），回读一次元数据兜底
+      if (!(resultSize > 0)) {
+        try { const h = await st.head(key); if (h) resultSize = h.size; } catch { /* 尽力而为 */ }
+      }
     } catch (err: any) {
       return json({ error: msg(req, "存储写入失败", "Storage write failed"), detail: String(err?.message || err) }, 500);
     }
@@ -1200,6 +1204,9 @@ export async function handleAdminApi(
     try {
       const res = await st.completeMultipart(session.key, session.uploadId, parts);
       resultSize = res.size;
+      if (!(resultSize > 0)) {
+        try { const h = await st.head(session.key); if (h) resultSize = h.size; } catch { /* 尽力而为 */ }
+      }
     } catch (err: any) {
       // 组装失败：主动放弃会话，防止孤儿分片长期占用存储（客户端会整体重传）
       const abort = st.abortMultipart?.(session.key, session.uploadId);
@@ -2733,6 +2740,30 @@ export async function handleAdminApi(
         }, 502);
       }
     }
+  }
+
+  // ── 修复文件大小索引（历史 S3 后端流式上传把 size 记成 0 的存量数据回填） ──
+  if (path === "/api/admin/storage/fix-sizes" && method === "POST") {
+    const auth = await requireAuth(req, env); if (auth) return auth;
+    const st = await storage(env);
+    const { results } = await env.db.prepare(
+      "SELECT id, key FROM files WHERE size <= 0 LIMIT 200"
+    ).all<{ id: string; key: string }>();
+    let fixed = 0, failed = 0;
+    for (const f of results ?? []) {
+      try {
+        const h = await st.head(f.key);
+        if (h && h.size > 0) {
+          await env.db.prepare("UPDATE files SET size = ?1 WHERE id = ?2").bind(h.size, f.id).run();
+          fixed++;
+        } else {
+          failed++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+    return json({ ok: true, fixed, failed, total: (results ?? []).length });
   }
 
   // ─══════════════════════════════════════════════════════════

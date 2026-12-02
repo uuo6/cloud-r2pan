@@ -59,11 +59,13 @@ function extractInternalPath(urlPath: string): string {
   return normPath(stripped || "/");
 }
 
-/** 从完整 URL 构建 WebDAV href（用于 PROPFIND 响应） */
-function buildHref(baseUrl: string, internalPath: string): string {
+/** 从完整 URL 构建 WebDAV href（用于 PROPFIND 响应）
+ *  目录 href 以 "/" 结尾；文件 href 不能带尾斜杠（RFC 4918）——
+ *  否则客户端（MT 管理器等）会把文件当成目录，显示 0B + 时间解析失败。 */
+function buildHref(baseUrl: string, internalPath: string, trailingSlash = true): string {
   const u = new URL(baseUrl);
   const clean = internalPath === "/" ? "" : internalPath;
-  return `${u.origin}/webdav${clean}/`;
+  return `${u.origin}/webdav${clean}${trailingSlash ? "/" : ""}`;
 }
 
 /** RFC 1123 日期格式 */
@@ -413,8 +415,8 @@ async function handlePropfind(
 
   // 检查这到底是个文件还是目录
   if (file && file.path === internalPath) {
-    // 这是个文件
-    const href = buildHref(baseUrl, internalPath);
+    // 这是个文件（href 不带尾斜杠，否则客户端会把文件当目录）
+    const href = buildHref(baseUrl, internalPath, false);
     const body = multistatusXML([filePropstatAsFile(file, href)]);
     return new Response(body, {
       status: 207,
@@ -445,7 +447,7 @@ async function handlePropfind(
       responses.push(dirPropstat(d, baseUrl));
     }
     for (const f of files) {
-      const href = buildHref(baseUrl, f.path);
+      const href = buildHref(baseUrl, f.path, false);
       responses.push(filePropstatAsFile(f, href));
     }
   } else {
@@ -473,7 +475,7 @@ async function collectAll(
     await collectAll(env, d, baseUrl, responses);
   }
   for (const f of files) {
-    const href = buildHref(baseUrl, f.path);
+    const href = buildHref(baseUrl, f.path, false);
     responses.push(filePropstatAsFile(f, href));
   }
 }
@@ -589,6 +591,10 @@ async function handleWebDavPut(
       contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
     });
     size = res.size;
+    // S3 后端对 ReadableStream 请求体拿不到长度（返回 0/负数），回读一次元数据兜底
+    if (!(size > 0)) {
+      try { const h = await st.head(key); if (h) size = h.size; } catch { /* 尽力而为 */ }
+    }
   } catch (err: any) {
     return new Response(`Storage error: ${err?.message || err}`, { status: 502 });
   }

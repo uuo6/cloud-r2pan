@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cloud-r2pan",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+
+  // ═══════════════ 基础设施资源绑定（自动查找/创建） ═══════════════
+  // 本地开发时 wrangler dev 自动创建本地实例；
+  // 生产部署时自动在 Cloudflare 上查找同名资源并绑定。
+  // 如果 Cloudflare 控制台已手动配置同名绑定，会优先复用控制台配置，不会覆盖。
+  "d1_databases": [
+    {
+      "binding": "db",
+      "database_name": "cloud-r2pan",
+      "database_id": ""
+    }
+  ],
+  // ⚠️ R2 是可选的 —— 如果你改用其他 S3 兼容存储（见下方 analytics_engine_datasets），
+  //    可以注释掉这个 r2_buckets 块，把存储完全交给外部 S3。
+  "r2_buckets": [
+    {
+      "binding": "r2",
+      "bucket_name": "cloud-r2pan"
+    }
+  ],
+
+  // ═══════════════ Workers Analytics Engine（全球分布分析） ═══════════════
+  // ⚠️ 暂时停用：账号未开通 Analytics Engine 时部署会报错 10089。
+  //    代码会自动降级用 D1 的 download_logs 渲染全球分布（无经纬度）。
+  //    开通 AE 后把下面这段取消注释再部署即可恢复完整地球视图。
+  // "analytics_engine_datasets": [
+  //   {
+  //     "binding": "analytics",
+  //     "dataset": "r2pan_downloads"
+  //   }
+  // ],
+
+  // ═══════════════ 密钥/敏感配置（不在仓库中声明） ═══════════════
+  // 本地开发：创建 .dev.vars 文件（已 .gitignore）写入 admin=你的密钥
+  // 生产环境：通过 Cloudflare 控制台 → Worker → Settings → Secrets 添加
+  //          或执行 npx wrangler secret put admin
+
+  // 将 public/*.html 作为文本模块导入
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html"], "fallthrough": true },
+    // 本地内置的地球贴图（全球分布地球仪使用）——作为二进制模块打进 Worker，
+    // 通过 /assets/earth-day.jpg 同源提供，避免依赖外部 CDN（部分网络环境会加载失败，导致地球变白色球体）
+    { "type": "Data", "globs": ["**/*.jpg"], "fallthrough": true }
+  ],
+  "observability": { "enabled": true }
+}

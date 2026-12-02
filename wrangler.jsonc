@@ -36,9 +36,19 @@
   // ],
 
   // ═══════════════ 密钥/敏感配置（不在仓库中声明） ═══════════════
+  // 主密钥 admin 已在 Cloudflare 上以 Secret 形式配置（Settings → Variables and Secrets）。
+  // Secret 不会因重新部署而丢失，所以本配置无需（也不应）声明 vars.admin。
+  // ⚠️ admin 是全站加密根密钥（分享密码/Turnstile/2FA 配置的解密都派生自它），
+  //    改值会导致已加密数据无法解密 —— 换号迁移时保持一致。
+  // 其他可选 Secret：turnstile_sitekey / turnstile_secret / totp_recovery。
   // 本地开发：创建 .dev.vars 文件（已 .gitignore）写入 admin=你的密钥
   // 生产环境：通过 Cloudflare 控制台 → Worker → Settings → Secrets 添加
   //          或执行 npx wrangler secret put admin
+  //
+  // ═══════════════ 连接 GitHub 自动部署（CF Workers Builds） ═══════════════
+  // 本配置可直接用于 Cloudflare 控制台连接本仓库自动部署：
+  //   Worker → Settings → 构建(Builds) → 连接 uuo6/cloud-r2pan → 构建命令留空/默认 npx wrangler deploy
+  // 首次连接会自动跑一次构建部署；数据库 id 留空时按名称 cloud-r2pan 匹配绑定。
 
   // 将 public/*.html 作为文本模块导入
   "rules": [

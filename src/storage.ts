@@ -352,7 +352,10 @@ async function signS3Request(
   now: Date
 ): Promise<{ url: string; headers: Record<string, string> }> {
   const host = new URL(cfg.endpoint).hostname;
-  const dateStamp = now.toISOString().slice(0, 10);
+  // ⚠️ SigV4 要求 Credential 里的日期为 YYYYMMDD（无横线），且与 x-amz-date 的日期部分一致。
+  // 旧实现用 toISOString().slice(0,10) 得到 "2026-12-02"（带横线），R2/AWS 校验直接报
+  // InvalidArgument: Credential signed date does not match —— S3 后端第二个从未跑通的 bug。
+  const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, ""); // 20261202
   const amzDate = now.toISOString().replace(/[-:]/g, "").slice(0, 19) + "Z"; // 20260914T120000Z
 
   // 构造 URL

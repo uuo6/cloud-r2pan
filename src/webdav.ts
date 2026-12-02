@@ -181,7 +181,10 @@ async function listDirChildren(env: Env, path: string): Promise<{ files: DBFile[
       }
     } else {
       // 子目录下：path="/dir"，f.path="/dir/sub" 或 "/dir/file.txt"
-      const rest = relPath.slice(nextSlash.length - 1); // 去掉 "/dir" 前缀
+      // ⚠️ 修复 off-by-one：slice(nextSlash.length - 1) 会把前导 "/" 留下，
+      //    "file.txt" 变成 "/file.txt"，slashIdx=0 被误判为子目录 →
+      //    子目录里的文件永远列不出来，还会产生名字为空的幽灵目录。
+      const rest = relPath.slice(nextSlash.length); // "file.txt" / "sub/file.txt"
       if (!rest) continue;
       const slashIdx = rest.indexOf("/");
       if (slashIdx < 0) {
@@ -207,7 +210,7 @@ async function listDirChildren(env: Env, path: string): Promise<{ files: DBFile[
       const parts = d.path.split("/").filter(Boolean);
       if (parts.length >= 1) subDirSet.add("/" + parts[0]);
     } else {
-      const rest = d.path.slice(nextSlash.length - 1);
+      const rest = d.path.slice(nextSlash.length); // 修复 off-by-one（同文件分支）
       if (!rest) continue;
       const slashIdx = rest.indexOf("/");
       if (slashIdx < 0) {

@@ -4744,6 +4744,7 @@ async function loadSettings(){
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:10px;gap:8px">
         <button class="btn sm" id="st-backend-webdav-cfg" style="${(s.storage_provider||'r2')==='webdav' ? '' : 'opacity:.5'}">🔗 ${esc(t('storageBackendConfig'))} WebDAV</button>
+        <button class="btn sm" id="st-backend-s3-cfg" style="${s.storage_provider==='s3' ? '' : 'opacity:.5'}">🔗 ${esc(t('storageBackendConfig'))} S3</button>
       </div>
     </div>
     <!-- 数据库健康 -->
@@ -4944,6 +4945,110 @@ async function loadSettings(){
       } else {
         body.storage_webdav_password = pwdVal;
       }
+      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
+      closeModal();
+      toast(t('saved'));
+      loadSettings();
+    });
+  });
+
+  // ═══════════════════════════════════
+  // S3 兼容存储后端配置 Modal
+  // ═══════════════════════════════════
+  $('#st-backend-s3-cfg')?.addEventListener('click', async () => {
+    const s = await api('/api/admin/settings');
+    const s3Style = s.s3_addressing_style || 'path';
+    const inpStyle = 'width:100%;padding:10px 12px;border-radius:12px;font-size:13px;color:var(--text);background:var(--sf-input);border:1px solid var(--stroke-strong);outline:none';
+    openModal(`
+      <h3>🔗 S3 ${esc(t('storageBackendConfig'))}</h3>
+      <div class="sub" style="font-size:12.5px;line-height:1.6">
+        ${LANG==='zh'
+          ? '挂载任意 S3 兼容对象存储。Cloudflare R2 的 Endpoint 为 <code>https://&lt;AccountID&gt;.r2.cloudflarestorage.com</code>，密钥在 R2 → 「管理 R2 API 令牌」创建（选「对象读和写」并只勾目标桶）'
+          : 'Mount any S3-compatible storage. For Cloudflare R2 use <code>https://&lt;AccountID&gt;.r2.cloudflarestorage.com</code>; create keys under R2 → Manage R2 API Tokens (Object Read & Write, scoped to the bucket)'}
+      </div>
+      <div class="field" style="margin-top:14px">
+        <label>Endpoint</label>
+        <input type="text" id="s3-endpoint" value="${esc(s.s3_endpoint ?? '')}" placeholder="https://&lt;accountid&gt;.r2.cloudflarestorage.com" style="${inpStyle};font-family:ui-monospace,'SF Mono',monospace">
+      </div>
+      <div class="field">
+        <label>${LANG==='zh'?'存储桶 Bucket':'Bucket'}</label>
+        <input type="text" id="s3-bucket" value="${esc(s.s3_bucket ?? '')}" placeholder="my-bucket" style="${inpStyle}">
+      </div>
+      <div class="field">
+        <label>Access Key ID</label>
+        <input type="text" id="s3-ak" value="${esc(s.s3_access_key_id ?? '')}" style="${inpStyle};font-family:ui-monospace,'SF Mono',monospace">
+      </div>
+      <div class="field">
+        <label>Secret Access Key</label>
+        <input type="password" id="s3-sk" value="" placeholder="${s.s3_secret_configured ? esc(t('storageBackendPwdKeep')) : ''}" style="${inpStyle};font-family:ui-monospace,'SF Mono',monospace">
+        <div class="tip" style="line-height:1.6;margin-top:4px">
+          ${s.s3_secret_configured
+            ? `<span style="color:#6ee7b7">✓ ${LANG==='zh'?'已设置':'Set'}</span> — ${esc(t('storageBackendPwdKeep'))}`
+            : `<span style="color:#fda293">⚠ ${LANG==='zh'?'未设置':'Not set'}</span>`}
+        </div>
+      </div>
+      <div class="field">
+        <label>${LANG==='zh'?'区域 Region（R2 / MinIO 留空）':'Region (leave empty for R2/MinIO)'}</label>
+        <input type="text" id="s3-region" value="${esc(s.s3_region ?? '')}" placeholder="us-east-1" style="${inpStyle}">
+      </div>
+      <div class="field">
+        <label>${LANG==='zh'?'寻址样式':'Addressing style'}</label>
+        <select id="s3-style" style="${inpStyle}">
+          <option value="path" ${s3Style==='path'?'selected':''} style="color:#111">path（${LANG==='zh'?'R2 / MinIO 推荐':'recommended for R2/MinIO'}）</option>
+          <option value="virtual" ${s3Style==='virtual'?'selected':''} style="color:#111">virtual（${LANG==='zh'?'AWS 虚拟主机式':'AWS virtual-hosted style'}）</option>
+        </select>
+      </div>
+      <div class="field" style="margin-top:4px">
+        <button class="btn sm" id="s3-test" style="padding:8px 16px;font-size:12.5px;border-radius:12px">🧪 ${esc(t('storageBackendTest'))}</button>
+        <span id="s3-test-result" style="margin-left:10px;font-size:12.5px;color:var(--text-3)"></span>
+      </div>
+      <div class="actions" style="margin-top:18px">
+        <button class="btn" data-x>${esc(t('cancel'))}</button>
+        <button class="btn primary" id="s3-save">${esc(t('save'))}</button>
+      </div>
+    `);
+    $('[data-x]')?.addEventListener('click', closeModal);
+
+    $('#s3-test')?.addEventListener('click', async () => {
+      const endpoint = $('#s3-endpoint').value.trim().replace(/\/+$/, '');
+      const bucket = $('#s3-bucket').value.trim();
+      const ak = $('#s3-ak').value.trim();
+      const sk = $('#s3-sk').value.trim();
+      const region = $('#s3-region').value.trim();
+      const result = $('#s3-test-result');
+      if (!endpoint || !bucket || !ak) {
+        result.textContent = LANG==='zh' ? '请填写 Endpoint / Bucket / Access Key' : 'Endpoint / Bucket / Access Key required';
+        result.style.color = '#fda293'; return;
+      }
+      result.textContent = '…'; result.style.color = 'var(--text-3)';
+      try {
+        const payload = { provider: 's3', endpoint, bucket, access_key_id: ak, addressing_style: $('#s3-style').value };
+        if (region) payload.region = region;
+        if (sk) payload.secret_key = sk;
+        const r = await api('/api/admin/storage/test', { method: 'POST', body: JSON.stringify(payload) });
+        if (r.ok) {
+          result.textContent = `✓ ${esc(t('storageBackendConnected'))}`;
+          result.style.color = '#6ee7b7';
+        } else {
+          result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${r.message || r.error || ''}`;
+          result.style.color = '#fda293';
+        }
+      } catch (e) {
+        result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${e?.message ?? ''}`;
+        result.style.color = '#fda293';
+      }
+    });
+
+    $('#s3-save')?.addEventListener('click', async () => {
+      const body = {
+        storage_provider: 's3',
+        s3_endpoint: $('#s3-endpoint').value.trim().replace(/\/+$/, ''),
+        s3_region: $('#s3-region').value.trim(),
+        s3_bucket: $('#s3-bucket').value.trim(),
+        s3_access_key_id: $('#s3-ak').value.trim(),
+        s3_addressing_style: $('#s3-style').value,
+        s3_secret_key: $('#s3-sk').value.trim() === '' ? '__keep__' : $('#s3-sk').value.trim(),
+      };
       await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
       closeModal();
       toast(t('saved'));

@@ -229,7 +229,16 @@ function buildCanonicalRequest(
     .sort();
   const signedHeaders = sortedHeaderNames.join(";");
 
-  const headerLines = sortedHeaderNames.map((name) => `${name}:${headers[name.trim()]!.trim()}\n`).join("");
+  // ⚠️ 修复：header 名先统一小写归一化再参与签名。
+  // 旧实现 `headers[name.trim()]!.trim()` 用小写名去查大小写混合的原始对象
+  //（如 "Content-Type"），永远取到 undefined → `.trim()` 抛 TypeError，
+  // 导致所有 S3 请求 100% 失败（HTTP header 名本身不区分大小写，归一化是合法的）。
+  const lowerHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    lowerHeaders[k.toLowerCase()] = String(v ?? "").trim();
+  }
+
+  const headerLines = sortedHeaderNames.map((name) => `${name}:${lowerHeaders[name]}\n`).join("");
 
   // 规范化 query string
   let canonicalQuery = "";

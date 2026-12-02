@@ -4917,13 +4917,16 @@ async function loadSettings(){
       try {
         const payload = { provider: 'webdav', url, username: user };
         if (pwd) payload.password = pwd;
-        const r = await api('/api/admin/storage/test', { method: 'POST', body: JSON.stringify(payload) });
+        // 不走 api() 封装：它会把后端返回的 message/detail 丢掉，只留错误码
+        const res = await fetch('/api/admin/storage/test', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+        const r = await res.json().catch(() => ({}));
         if (r.ok) {
           result.textContent = `✓ ${esc(t('storageBackendConnected'))} (${r.entries_found ?? 0} entries)`;
           result.style.color = '#6ee7b7';
         } else {
           result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${r.message || r.error || ''}`;
           result.style.color = '#fda293';
+          console.error('[WebDAV test] full error:', r);
         }
       } catch (e) {
         result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${e?.message ?? ''}`;
@@ -5025,13 +5028,16 @@ async function loadSettings(){
         const payload = { provider: 's3', endpoint, bucket, access_key_id: ak, addressing_style: $('#s3-style').value };
         if (region) payload.region = region;
         if (sk) payload.secret_key = sk;
-        const r = await api('/api/admin/storage/test', { method: 'POST', body: JSON.stringify(payload) });
+        // 不走 api() 封装：它会把后端返回的 message/detail 丢掉，只留错误码
+        const res = await fetch('/api/admin/storage/test', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+        const r = await res.json().catch(() => ({}));
         if (r.ok) {
           result.textContent = `✓ ${esc(t('storageBackendConnected'))}`;
           result.style.color = '#6ee7b7';
         } else {
           result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${r.message || r.error || ''}`;
           result.style.color = '#fda293';
+          console.error('[S3 test] full error:', r);
         }
       } catch (e) {
         result.textContent = `✗ ${esc(t('storageBackendConnectFail'))}: ${e?.message ?? ''}`;

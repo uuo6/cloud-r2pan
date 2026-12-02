@@ -356,7 +356,9 @@ async function signS3Request(
   // 旧实现用 toISOString().slice(0,10) 得到 "2026-12-02"（带横线），R2/AWS 校验直接报
   // InvalidArgument: Credential signed date does not match —— S3 后端第二个从未跑通的 bug。
   const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, ""); // 20261202
-  const amzDate = now.toISOString().replace(/[-:]/g, "").slice(0, 19) + "Z"; // 20260914T120000Z
+  // ⚠️ SigV4 的 x-amz-date 必须是 YYYYMMDDTHHMMSSZ（秒级、无毫秒）。
+  // 旧实现 slice(0,19) 会把毫秒 ".874" 留下 → "20261202T153317.874Z"，R2/AWS 校验签名必失败。
+  const amzDate = now.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; // 20260914T120000Z
 
   // 构造 URL
   const baseUrl = cfg.endpoint.replace(/\/$/, "");
